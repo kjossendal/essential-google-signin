@@ -1,9 +1,19 @@
 {
   "name": "essential-google-signin",
-  "version": "0.5.1",
+  "version": "1.0.0",
   "description": "Native Google Sign-In for Expo using Android Credential Manager and iOS GoogleSignIn SDK",
   "main": "build/index.js",
   "types": "build/index.d.ts",
+  "files": [
+    "build",
+    "src",
+    "android/src",
+    "android/build.gradle",
+    "ios",
+    "app.plugin.js",
+    "expo-module.config.json",
+    "CHANGELOG.md"
+  ],
   "scripts": {
     "build": "expo-module build",
     "clean": "expo-module clean",
@@ -26,7 +36,8 @@
     "EssentialGoogleSignin"
   ],
   "repository": {
-    "url": "https://github.com/kjossendal/essential-google-signin"
+    "url": "git+https://github.com/kjossendal/essential-google-signin.git",
+    "type": "git"
   },
   "bugs": {
     "url": "https://github.com/kjossendal/essential-google-signin/issues"
@@ -34,17 +45,18 @@
   "author": "Kevin Jossendal <kjossendal@gmail.com> (https://github.com/kjossendal)",
   "license": "MIT",
   "homepage": "https://github.com/kjossendal/essential-google-signin#readme",
-  "dependencies": {},
   "devDependencies": {
-    "@types/react": "~18.3.12",
-    "expo-module-scripts": "^4.0.3",
-    "expo": "~52.0.0",
-    "react-native": "0.76.0"
+    "@types/react": "~19.2.4",
+    "babel-preset-expo": "~57.0.7",
+    "expo": "~57.0.0",
+    "expo-module-scripts": "^56.0.3",
+    "react": "19.2.3",
+    "react-native": "0.86.2"
   },
   "peerDependencies": {
-    "expo": "*",
+    "@expo/config-plugins": ">=9.0.0",
+    "expo": ">=54.0.0",
     "react": "*",
-    "react-native": "*",
-    "@expo/config-plugins": ">=8.0.0"
+    "react-native": "*"
   }
 }

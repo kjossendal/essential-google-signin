@@ -1,10 +1,15 @@
-import { requireNativeViewManager } from "expo-modules-core";
-import React from "react";
+import { requireNativeView } from "expo";
 import { StyleSheet } from "react-native";
 
-import { GoogleSigninButtonProps } from "./EssentialGoogleSignin.types";
+import type { GoogleSigninButtonProps } from "./EssentialGoogleSignin.types";
 
-const NativeButton = requireNativeViewManager("EssentialGoogleSignin");
+type NativeButtonProps = Omit<GoogleSigninButtonProps, "onPress"> & {
+  onButtonPress?: () => void;
+};
+
+const NativeButton = requireNativeView<NativeButtonProps>(
+  "EssentialGoogleSignin",
+);
 
 export const Size = { Standard: 0, Wide: 1, Icon: 2 } as const;
 export const Color = { Light: "light", Dark: "dark" } as const;

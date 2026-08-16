@@ -1,35 +1,65 @@
 import { NativeModule, requireNativeModule } from "expo";
 
-import {
-  GoogleSignInResult,
-  ConfigureResult,
+import type {
   ConfigureOptions,
-  GoogleSignOutResult,
+  ConfigureResult,
+  GoogleUser,
+  SignInOptions,
 } from "./EssentialGoogleSignin.types";
 
 declare class EssentialGoogleSigninModule extends NativeModule {
   /**
-   * Checks if Google Play Services is available (Android only, always returns true on iOS)
+   * Whether Google Play Services is available. Always `true` on iOS, which
+   * doesn't need it.
    */
   hasPlayServices(): Promise<boolean>;
 
   /**
-   * Configures Google Sign-In by reading client IDs from native configuration
-   * On Android: reads from AndroidManifest.xml
-   * On iOS: reads from Info.plist
+   * Reads the client IDs the config plugin wrote into the native project —
+   * AndroidManifest.xml on Android, Info.plist on iOS — and prepares the
+   * platform SDK. Call this once before any sign-in.
+   *
+   * @throws `ERR_CONFIG` when the client IDs are missing.
    */
   configure(options?: ConfigureOptions): Promise<ConfigureResult>;
 
   /**
-   * Initiates the Google Sign-In flow
-   * Returns user data including profile information and ID token
+   * Runs the interactive sign-in flow.
+   *
+   * @throws `ERR_SIGN_IN_CANCELLED` when the user backs out — check for this
+   * before treating a rejection as a failure.
    */
-  signIn(): Promise<GoogleSignInResult>;
+  signIn(options?: SignInOptions): Promise<GoogleUser>;
 
   /**
-   * Signs out the current user
+   * Signs a returning user in without any UI, and refreshes their ID token.
+   *
+   * @throws `ERR_NO_CREDENTIAL` when nobody is signed in — the expected outcome
+   * on a first launch, not an error worth surfacing.
    */
-  signOut(): Promise<GoogleSignOutResult>;
+  signInSilently(): Promise<GoogleUser>;
+
+  /**
+   * The currently signed-in user, or `null`.
+   *
+   * On iOS this reads the SDK's persisted session, so it survives restarts.
+   * Android's Credential Manager keeps no session, so it reports the last user
+   * who signed in **during this process** and returns `null` after a restart —
+   * use `signInSilently()` there.
+   */
+  getCurrentUser(): Promise<GoogleUser | null>;
+
+  /** Clears the local session. Does not revoke the grant. */
+  signOut(): Promise<void>;
+
+  /**
+   * Revokes the app's access to the account entirely.
+   *
+   * iOS only. Android's Credential Manager ID-token flow holds no grant to
+   * revoke on-device, so this rejects with `ERR_NOT_SUPPORTED` there — revoke
+   * server-side instead.
+   */
+  revokeAccess(): Promise<void>;
 }
 
 // This call loads the native module object from the JSI.

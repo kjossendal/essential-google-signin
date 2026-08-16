@@ -1,29 +1,57 @@
-import { registerWebModule, NativeModule } from "expo";
+import { NativeModule, registerWebModule } from "expo";
 
-const NOT_SUPPORTED_ERROR = new Error(
-  "essential-google-signin is not supported on web. " +
-    "This module requires native Google Sign-In SDKs (Android Credential Manager & iOS GoogleSignIn). " +
-    "Please use Platform.OS checks to skip Google Sign-In on web, or integrate Google's JavaScript SDK separately.",
-);
+import type {
+  ConfigureResult,
+  GoogleUser,
+} from "./EssentialGoogleSignin.types";
+import { GoogleSigninError, GoogleSigninErrorCode } from "./errors";
+
+const NOT_SUPPORTED =
+  "essential-google-signin is not supported on web. It wraps the native " +
+  "Google Sign-In SDKs (Android Credential Manager and iOS GoogleSignIn). " +
+  "Gate your sign-in code on Platform.OS, or integrate Google Identity " +
+  "Services for the web separately.";
+
+function notSupported(): never {
+  throw new GoogleSigninError(
+    GoogleSigninErrorCode.NotSupported,
+    NOT_SUPPORTED,
+  );
+}
 
 class EssentialGoogleSigninModule extends NativeModule {
+  /** `false` rather than a throw, so callers can gate on it without a try/catch. */
   async hasPlayServices(): Promise<boolean> {
-    throw NOT_SUPPORTED_ERROR;
+    return false;
   }
 
-  async configure(_options?: {
-    androidAutoSelectEnabled?: boolean;
-  }): Promise<never> {
-    throw NOT_SUPPORTED_ERROR;
+  /** `null` rather than a throw — nobody is signed in on web, which is true. */
+  async getCurrentUser(): Promise<GoogleUser | null> {
+    return null;
   }
 
-  async signIn(): Promise<never> {
-    throw NOT_SUPPORTED_ERROR;
+  async configure(): Promise<ConfigureResult> {
+    return notSupported();
   }
 
-  async signOut(): Promise<never> {
-    throw NOT_SUPPORTED_ERROR;
+  async signIn(): Promise<GoogleUser> {
+    return notSupported();
+  }
+
+  async signInSilently(): Promise<GoogleUser> {
+    return notSupported();
+  }
+
+  async signOut(): Promise<void> {
+    return notSupported();
+  }
+
+  async revokeAccess(): Promise<void> {
+    return notSupported();
   }
 }
 
-export default registerWebModule(EssentialGoogleSigninModule);
+export default registerWebModule(
+  EssentialGoogleSigninModule,
+  "EssentialGoogleSignin",
+);

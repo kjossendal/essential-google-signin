@@ -11,14 +11,16 @@ Pod::Spec.new do |s|
   s.author         = package['author']
   s.homepage       = package['homepage']
   s.platforms      = {
-    :ios => '14.0'
+    :ios => '16.4'
   }
   s.swift_version  = '5.9'
   s.source         = { git: 'https://github.com/kjossendal/essential-google-signin' }
   s.static_framework = false
 
   s.dependency 'ExpoModulesCore'
-  s.dependency 'GoogleSignIn'
+  # Pinned to a major. Unconstrained, a future GoogleSignIn 10 would break every
+  # consumer's build without a release here.
+  s.dependency 'GoogleSignIn', '~> 9.0'
 
   # Swift/Objective-C compatibility
   s.pod_target_xcconfig = {

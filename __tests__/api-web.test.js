@@ -2,42 +2,84 @@ jest.mock("expo", () => ({
   NativeModule: class NativeModule {},
   registerWebModule: (ModuleClass) => new ModuleClass(),
   requireNativeModule: () => ({}),
-}));
-
-jest.mock("expo-modules-core", () => ({
-  requireNativeViewManager: () => "NativeGoogleSigninButton",
+  requireNativeView: () => "NativeGoogleSigninButton",
 }));
 
 jest.mock("react-native", () => ({
-  StyleSheet: {
-    create: (styles) => styles,
-  },
+  StyleSheet: { create: (styles) => styles },
 }));
 
-describe("web module fallback", () => {
-  it("throws a clear not-supported error on web methods", async () => {
-    const webModule = require("../src/EssentialGoogleSigninModule.web").default;
+const {
+  GoogleSigninError,
+  GoogleSigninErrorCode,
+  getGoogleSigninErrorCode,
+  isCancelledError,
+} = require("../src/errors");
 
-    await expect(webModule.configure()).rejects.toThrow(
-      /not supported on web/i,
+describe("web fallback", () => {
+  const webModule = require("../src/EssentialGoogleSigninModule.web").default;
+
+  it("rejects the sign-in methods with ERR_NOT_SUPPORTED", async () => {
+    for (const call of [
+      () => webModule.configure(),
+      () => webModule.signIn(),
+      () => webModule.signInSilently(),
+      () => webModule.signOut(),
+      () => webModule.revokeAccess(),
+    ]) {
+      await expect(call()).rejects.toMatchObject({
+        code: GoogleSigninErrorCode.NotSupported,
+      });
+    }
+  });
+
+  it("reports no Play Services rather than throwing, so callers can gate on it", async () => {
+    await expect(webModule.hasPlayServices()).resolves.toBe(false);
+  });
+
+  it("reports nobody signed in rather than throwing", async () => {
+    await expect(webModule.getCurrentUser()).resolves.toBeNull();
+  });
+});
+
+describe("error helpers", () => {
+  it("reads the code off a rejection", () => {
+    const error = new GoogleSigninError(
+      GoogleSigninErrorCode.Cancelled,
+      "cancelled",
     );
-    await expect(webModule.signIn()).rejects.toThrow(/not supported on web/i);
-    await expect(webModule.signOut()).rejects.toThrow(/not supported on web/i);
-    await expect(webModule.hasPlayServices()).rejects.toThrow(
-      /not supported on web/i,
-    );
+
+    expect(getGoogleSigninErrorCode(error)).toBe("ERR_SIGN_IN_CANCELLED");
+    expect(isCancelledError(error)).toBe(true);
+  });
+
+  it("recognizes the code on a plain native rejection object", () => {
+    expect(isCancelledError({ code: "ERR_SIGN_IN_CANCELLED" })).toBe(true);
+    expect(isCancelledError({ code: "ERR_SIGN_IN_FAILED" })).toBe(false);
+  });
+
+  it("survives anything a catch block can hand it", () => {
+    expect(getGoogleSigninErrorCode(null)).toBeNull();
+    expect(getGoogleSigninErrorCode(undefined)).toBeNull();
+    expect(getGoogleSigninErrorCode("boom")).toBeNull();
+    expect(getGoogleSigninErrorCode(new Error("boom"))).toBeNull();
+    expect(getGoogleSigninErrorCode({ code: 42 })).toBeNull();
+    expect(isCancelledError(new Error("boom"))).toBe(false);
   });
 });
 
 describe("public exports", () => {
-  it("exports native button helpers", () => {
-    const pkg = require("../src/index");
+  const pkg = require("../src/index");
+
+  it("exports the button helpers", () => {
     expect(pkg.GoogleSigninButton).toBeDefined();
-    expect(pkg.Size).toEqual(
-      expect.objectContaining({ Standard: 0, Wide: 1, Icon: 2 }),
-    );
-    expect(pkg.Color).toEqual(
-      expect.objectContaining({ Light: "light", Dark: "dark" }),
-    );
+    expect(pkg.Size).toEqual({ Standard: 0, Wide: 1, Icon: 2 });
+    expect(pkg.Color).toEqual({ Light: "light", Dark: "dark" });
+  });
+
+  it("exports the error codes and helpers", () => {
+    expect(pkg.GoogleSigninErrorCode.Cancelled).toBe("ERR_SIGN_IN_CANCELLED");
+    expect(typeof pkg.isCancelledError).toBe("function");
+    expect(typeof pkg.getGoogleSigninErrorCode).toBe("function");
   });
 });

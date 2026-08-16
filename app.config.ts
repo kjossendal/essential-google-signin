@@ -10,6 +10,7 @@ export default function config({ config }: { config: ExpoConfig }): ExpoConfig {
     ios: {
       bundleIdentifier: "com.jossendal.essentialgooglesignin",
     },
-    plugins: ["./src/plugin/withGoogleSigning.js"],
+    // The config plugin is exercised by the example app, which passes it real
+    // client IDs. Applying it here with no options would fail validation.
   };
 }

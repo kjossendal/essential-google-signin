@@ -1,6 +1,6 @@
 const {
+  createRunOncePlugin,
   withAndroidManifest,
-  withAppDelegate,
   withDangerousMod,
   withInfoPlist,
 } = require("@expo/config-plugins");
@@ -10,8 +10,177 @@ const {
 const fs = require("fs");
 const path = require("path");
 
-const withModularHeaders = (config) => {
-  return withDangerousMod(config, [
+const pkg = require("../../package.json");
+
+// Namespaced to this module. Earlier versions wrote to
+// com.google.android.gms.games.* — those keys belong to Play Games Services and
+// collide with any app that also integrates it.
+const META_WEB_CLIENT_ID = "com.jossendal.essentialgooglesignin.WEB_CLIENT_ID";
+const META_ANDROID_CLIENT_ID =
+  "com.jossendal.essentialgooglesignin.ANDROID_CLIENT_ID";
+
+const CLIENT_ID_SUFFIX = ".apps.googleusercontent.com";
+
+const CONFIG_EXAMPLE = `Expected app.json:
+{
+  "plugins": [
+    ["essential-google-signin", {
+      "webClientId": "YOUR_WEB_CLIENT_ID${CLIENT_ID_SUFFIX}",
+      "iosClientId": "YOUR_IOS_CLIENT_ID${CLIENT_ID_SUFFIX}",
+      "androidClientId": "YOUR_ANDROID_CLIENT_ID${CLIENT_ID_SUFFIX}"
+    }]
+  ]
+}`;
+
+/** Whether this project builds for the given platform. Undefined means all. */
+function targetsPlatform(config, platform) {
+  return !config.platforms || config.platforms.includes(platform);
+}
+
+function assertClientId(value, name, { required }) {
+  if (value == null || value === "") {
+    if (!required) {
+      return;
+    }
+    throw new Error(
+      `essential-google-signin: "${name}" is required.\n\n${CONFIG_EXAMPLE}`,
+    );
+  }
+
+  if (typeof value !== "string") {
+    throw new Error(
+      `essential-google-signin: "${name}" must be a string, got ${typeof value}.`,
+    );
+  }
+
+  if (!value.endsWith(CLIENT_ID_SUFFIX)) {
+    throw new Error(
+      `essential-google-signin: "${name}" does not look like an OAuth client ID — ` +
+        `it should end in "${CLIENT_ID_SUFFIX}".\nGot: ${value}`,
+    );
+  }
+}
+
+function validateOptions(config, options) {
+  const { androidClientId, iosClientId, webClientId } = options;
+
+  // Required on both platforms: Android signs in against it, and on iOS it
+  // becomes the ID token's audience so one backend check covers both.
+  assertClientId(webClientId, "webClientId", { required: true });
+  assertClientId(iosClientId, "iosClientId", {
+    required: targetsPlatform(config, "ios"),
+  });
+  // Never sent by Credential Manager — the Android OAuth client is matched by
+  // package name and signing certificate. Recorded for debugging only.
+  assertClientId(androidClientId, "androidClientId", { required: false });
+
+  if (iosClientId && webClientId === iosClientId) {
+    throw new Error(
+      'essential-google-signin: "webClientId" and "iosClientId" are the same value. ' +
+        "They are different OAuth clients — create a Web application client ID in the " +
+        "Google Cloud console and use that as webClientId.",
+    );
+  }
+
+  if (androidClientId && webClientId === androidClientId) {
+    throw new Error(
+      'essential-google-signin: "webClientId" and "androidClientId" are the same value. ' +
+        "They are different OAuth clients — create a Web application client ID in the " +
+        "Google Cloud console and use that as webClientId.",
+    );
+  }
+}
+
+/** `1234-abc.apps.googleusercontent.com` -> `com.googleusercontent.apps.1234-abc` */
+function reversedClientId(iosClientId) {
+  const prefix = iosClientId.slice(0, -CLIENT_ID_SUFFIX.length);
+  if (!prefix) {
+    throw new Error(
+      `essential-google-signin: could not derive a URL scheme from "${iosClientId}".`,
+    );
+  }
+  return `com.googleusercontent.apps.${prefix}`;
+}
+
+const withGoogleSignInAndroid = (config, { androidClientId, webClientId }) =>
+  withAndroidManifest(config, (config) => {
+    const manifest = config.modResults.manifest;
+
+    if (!manifest["uses-permission"]) {
+      manifest["uses-permission"] = [];
+    }
+    const hasInternet = manifest["uses-permission"].some(
+      (permission) =>
+        permission.$["android:name"] === "android.permission.INTERNET",
+    );
+    if (!hasInternet) {
+      manifest["uses-permission"].push({
+        $: { "android:name": "android.permission.INTERNET" },
+      });
+    }
+
+    const application = manifest.application?.[0];
+    if (!application) {
+      throw new Error(
+        "essential-google-signin: no <application> element in AndroidManifest.xml.",
+      );
+    }
+    if (!application["meta-data"]) {
+      application["meta-data"] = [];
+    }
+
+    const setMetadata = (name, value) => {
+      const existing = application["meta-data"].find(
+        (meta) => meta.$["android:name"] === name,
+      );
+      if (existing) {
+        existing.$["android:value"] = value;
+      } else {
+        application["meta-data"].push({
+          $: { "android:name": name, "android:value": value },
+        });
+      }
+    };
+
+    setMetadata(META_WEB_CLIENT_ID, webClientId);
+    if (androidClientId) {
+      setMetadata(META_ANDROID_CLIENT_ID, androidClientId);
+    }
+
+    return config;
+  });
+
+const withGoogleSignInIos = (config, { iosClientId, webClientId }) =>
+  withInfoPlist(config, (config) => {
+    const infoPlist = config.modResults;
+
+    infoPlist.GIDClientID = iosClientId;
+    // Read by the native module to build GIDConfiguration(clientID:serverClientID:),
+    // which is what makes the iOS ID token's audience the web client ID.
+    infoPlist.GIDServerClientID = webClientId;
+
+    const urlScheme = reversedClientId(iosClientId);
+    if (!infoPlist.CFBundleURLTypes) {
+      infoPlist.CFBundleURLTypes = [];
+    }
+    const alreadyRegistered = infoPlist.CFBundleURLTypes.some((urlType) =>
+      urlType.CFBundleURLSchemes?.includes(urlScheme),
+    );
+    if (!alreadyRegistered) {
+      infoPlist.CFBundleURLTypes.push({ CFBundleURLSchemes: [urlScheme] });
+    }
+
+    return config;
+  });
+
+/**
+ * GoogleSignIn 8.0+ depends on AppCheckCore (Swift), which depends on
+ * GoogleUtilities and RecaptchaInterop — Objective-C pods without module maps.
+ * Under Expo's default static library setup, Swift can't import them without
+ * :modular_headers.
+ */
+const withModularHeaders = (config) =>
+  withDangerousMod(config, [
     "ios",
     (config) => {
       const podfilePath = path.join(
@@ -33,208 +202,25 @@ const withModularHeaders = (config) => {
       return config;
     },
   ]);
-};
 
 const withGoogleSignIn = (config, options = {}) => {
-  const { androidClientId, webClientId, iosClientId } = options;
+  validateOptions(config, options);
 
-  // Validate required options
-  if (!androidClientId) {
-    throw new Error(
-      'essential-google-signin: "androidClientId" is required in plugin configuration.\n' +
-        "Add it to your app.json:\n" +
-        "{\n" +
-        '  "plugins": [\n' +
-        '    ["essential-google-signin", {\n' +
-        '      "androidClientId": "YOUR_ANDROID_CLIENT_ID.apps.googleusercontent.com",\n' +
-        '      "iosClientId": "YOUR_IOS_CLIENT_ID.apps.googleusercontent.com",\n' +
-        '      "webClientId": "YOUR_WEB_CLIENT_ID.apps.googleusercontent.com"\n' +
-        "    }]\n" +
-        "  ]\n" +
-        "}",
-    );
+  const { androidClientId, iosClientId, webClientId } = options;
+
+  if (targetsPlatform(config, "android")) {
+    config = withGoogleSignInAndroid(config, { androidClientId, webClientId });
   }
 
-  if (!iosClientId) {
-    throw new Error(
-      'essential-google-signin: "iosClientId" is required in plugin configuration.',
-    );
-  }
-
-  if (!webClientId) {
-    throw new Error(
-      'essential-google-signin: "webClientId" is required in plugin configuration.',
-    );
-  }
-
-  config = withAndroidManifest(config, async (config) => {
-    const androidManifest = config.modResults;
-
-    // Add internet permission if not already present
-    if (!androidManifest.manifest["uses-permission"]) {
-      androidManifest.manifest["uses-permission"] = [];
-    }
-    if (
-      !androidManifest.manifest["uses-permission"].some(
-        (permission) =>
-          permission.$["android:name"] === "android.permission.INTERNET",
-      )
-    ) {
-      androidManifest.manifest["uses-permission"].push({
-        $: { "android:name": "android.permission.INTERNET" },
-      });
-    }
-
-    // Add Google Sign-In metadata
-    const application = androidManifest.manifest.application?.[0];
-    if (!application) {
-      throw new Error("No application found in Android manifest");
-    }
-
-    if (!application["meta-data"]) {
-      application["meta-data"] = [];
-    }
-
-    // Helper function to update or add metadata
-    const updateOrAddMetadata = (name, value) => {
-      const existingIndex = application["meta-data"].findIndex(
-        (meta) => meta.$["android:name"] === name,
-      );
-
-      if (existingIndex !== -1) {
-        // Update existing metadata
-        application["meta-data"][existingIndex].$["android:value"] = value;
-      } else {
-        // Add new metadata
-        application["meta-data"].push({
-          $: {
-            "android:name": name,
-            "android:value": value,
-          },
-        });
-      }
-    };
-
-    // Add Google Web Client ID
-    if (webClientId) {
-      updateOrAddMetadata(
-        "com.google.android.gms.games.WEB_CLIENT_ID",
-        webClientId,
-      );
-    }
-
-    // Add Google Sign-In configuration
-    updateOrAddMetadata(
-      "com.google.android.gms.games.ANDROID_CLIENT_ID",
-      androidClientId,
-    );
-
-    return config;
-  });
-
-  // Add Google Sign-In configuration to iOS
-  if (iosClientId) {
+  if (targetsPlatform(config, "ios") && iosClientId) {
     config = withGoogleSignInIos(config, { iosClientId, webClientId });
+    config = withModularHeaders(config);
   }
 
-  // Patch Podfile so GoogleSignIn 8.0+ works with Expo's default static library config.
-  // AppCheckCore (introduced in 8.0) depends on GoogleUtilities and RecaptchaInterop, which
-  // are ObjC pods without module maps. Without :modular_headers, Swift can't import them.
-  config = withModularHeaders(config);
-
+  // The OAuth callback is handled by EssentialGoogleSigninAppDelegate, an
+  // ExpoAppDelegateSubscriber registered through expo-module.config.json. No
+  // AppDelegate source patching, so it works on Swift and Objective-C alike.
   return config;
 };
 
-const withGoogleSignInIos = (config, { iosClientId, webClientId }) => {
-  if (!config.ios) {
-    config.ios = {};
-  }
-
-  if (!config.ios.bundleIdentifier) {
-    throw new Error(
-      "iOS bundle identifier is required for Google Sign-In configuration",
-    );
-  }
-
-  // Configure Info.plist with GIDClientID and URL scheme
-  config = withInfoPlist(config, (config) => {
-    const infoPlist = config.modResults;
-
-    // Add GIDClientID to Info.plist (iOS OAuth client ID)
-    infoPlist.GIDClientID = iosClientId;
-
-    // Extract the client ID part (before .apps.googleusercontent.com)
-    const clientIdMatch = iosClientId.match(
-      /^(.+)\.apps\.googleusercontent\.com$/,
-    );
-    const clientIdPart = clientIdMatch
-      ? clientIdMatch[1]
-      : iosClientId.split(".")[0];
-
-    // Create reversed URL scheme: com.googleusercontent.apps.{clientId}
-    const urlScheme = `com.googleusercontent.apps.${clientIdPart}`;
-
-    // Ensure CFBundleURLTypes exists
-    if (!infoPlist.CFBundleURLTypes) {
-      infoPlist.CFBundleURLTypes = [];
-    }
-
-    // Check if our URL scheme already exists
-    const existingUrlType = infoPlist.CFBundleURLTypes.find((urlType) =>
-      urlType.CFBundleURLSchemes?.includes(urlScheme),
-    );
-
-    if (!existingUrlType) {
-      // Add new URL type with our scheme
-      infoPlist.CFBundleURLTypes.push({
-        CFBundleURLSchemes: [urlScheme],
-      });
-    }
-
-    return config;
-  });
-
-  // Add Google Sign-In code to AppDelegate
-  config = withAppDelegate(config, (config) => {
-    let appDelegate = config.modResults.contents;
-
-    // Add Google Sign-In import if not present
-    if (!appDelegate.includes("#import <GoogleSignIn/GoogleSignIn.h>")) {
-      const importPattern = /#import <React\/RCTLinkingManager\.h>/;
-      if (appDelegate.match(importPattern)) {
-        appDelegate = appDelegate.replace(
-          importPattern,
-          `#import <React/RCTLinkingManager.h>\n#import <GoogleSignIn/GoogleSignIn.h>`,
-        );
-      }
-    }
-
-    // Add URL handling code to openURL method if not already present
-    if (!appDelegate.includes("[GIDSignIn.sharedInstance handleURL:url]")) {
-      const urlHandlingCode = `  BOOL handled;
-
-  handled = [GIDSignIn.sharedInstance handleURL:url];
-  if (handled) {
-    return YES;
-  }
-  `;
-
-      // Find the openURL method and add the handling code
-      const openURLPattern =
-        /(- \(BOOL\)application:\(UIApplication \*\)application openURL:\(NSURL \*\)url options:\(NSDictionary<UIApplicationOpenURLOptionsKey,id> \*\)options\s*\{)\s*/;
-      if (appDelegate.match(openURLPattern)) {
-        appDelegate = appDelegate.replace(
-          openURLPattern,
-          `$1\n${urlHandlingCode}`,
-        );
-      }
-    }
-
-    config.modResults.contents = appDelegate;
-    return config;
-  });
-
-  return config;
-};
-
-module.exports = withGoogleSignIn;
+module.exports = createRunOncePlugin(withGoogleSignIn, pkg.name, pkg.version);
