@@ -7,6 +7,15 @@ on:
       - main
       - master
 
+# The example app reads its client IDs from the environment (locally, from a
+# .env that is not committed). Set at workflow level rather than per step:
+# Expo re-evaluates the app config — and so re-runs the config plugin — during
+# the native build too, not only during prebuild.
+env:
+  EXPO_PUBLIC_WEB_CLIENT_ID: ci-web.apps.googleusercontent.com
+  EXPO_PUBLIC_IOS_CLIENT_ID: 000000-ci-ios.apps.googleusercontent.com
+  EXPO_PUBLIC_ANDROID_CLIENT_ID: ci-android.apps.googleusercontent.com
+
 jobs:
   javascript:
     name: Lint, build, test
@@ -51,10 +60,6 @@ jobs:
       # 0.5.x would have been caught here.
       - name: Prebuild the example app
         working-directory: example
-        env:
-          EXPO_PUBLIC_WEB_CLIENT_ID: ci-web.apps.googleusercontent.com
-          EXPO_PUBLIC_IOS_CLIENT_ID: 000000-ci-ios.apps.googleusercontent.com
-          EXPO_PUBLIC_ANDROID_CLIENT_ID: ci-android.apps.googleusercontent.com
         run: npx expo prebuild --clean --no-install
 
       - name: Assert the plugin wrote the native config
@@ -103,10 +108,6 @@ jobs:
 
       - name: Prebuild
         working-directory: example
-        env:
-          EXPO_PUBLIC_WEB_CLIENT_ID: ci-web.apps.googleusercontent.com
-          EXPO_PUBLIC_IOS_CLIENT_ID: 000000-ci-ios.apps.googleusercontent.com
-          EXPO_PUBLIC_ANDROID_CLIENT_ID: ci-android.apps.googleusercontent.com
         run: npx expo prebuild --platform android --clean --no-install
 
       - name: Compile the native module
@@ -152,10 +153,6 @@ jobs:
 
       - name: Prebuild and install pods
         working-directory: example
-        env:
-          EXPO_PUBLIC_WEB_CLIENT_ID: ci-web.apps.googleusercontent.com
-          EXPO_PUBLIC_IOS_CLIENT_ID: 000000-ci-ios.apps.googleusercontent.com
-          EXPO_PUBLIC_ANDROID_CLIENT_ID: ci-android.apps.googleusercontent.com
         run: npx expo prebuild --platform ios --clean
 
       - name: Compile the native module
