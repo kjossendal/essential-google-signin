@@ -375,6 +375,13 @@ actually a *Web application* client. The plugin now rejects the obvious cases at
 **iOS: "Your app is missing support for the following URL schemes"** — the reversed client ID isn't
 in `Info.plist`. Run `npx expo prebuild --clean`.
 
+**iOS: "package 'apple' is using Swift tools version 6.2.0 but the installed version is 6.1.0"** —
+Expo SDK 57 ships Swift packages requiring Swift tools 6.2, so it needs Xcode 26 or newer. Update
+Xcode, or on CI use a runner image that provides it.
+
+**iOS: "cannot inherit from class 'SharedObject' (compiled with Swift 5.10)"** — a stale `ios/Pods`
+left over from an earlier Expo SDK. Run `npx expo prebuild --platform ios --clean`.
+
 **iOS: "could not build Objective-C module 'GoogleUtilities'"** — GoogleSignIn 8.0+ pulls in
 `AppCheckCore`, whose Objective-C dependencies ship without module maps. The plugin patches the
 Podfile for this automatically; if you manage your Podfile by hand, add after `use_native_modules!`:

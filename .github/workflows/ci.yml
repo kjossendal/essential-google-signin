@@ -115,7 +115,10 @@ jobs:
 
   ios:
     name: iOS build
-    runs-on: macos-15
+    # Expo SDK 57 ships Swift packages (expo-modules-jsi, expo-modules-macros-plugin)
+    # declaring swift-tools-version 6.2, which needs Xcode 26. macos-15 tops out at
+    # Xcode 16 / Swift 6.1 and fails to resolve them.
+    runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
 
@@ -123,6 +126,23 @@ jobs:
         with:
           node-version: 22
           cache: npm
+
+      - name: Check the Swift toolchain
+        run: |
+          set -euo pipefail
+          xcodebuild -version
+          swift -version
+
+          required=6.2
+          installed=$(swift -version 2>&1 | sed -n 's/.*Apple Swift version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
+          if [ -z "$installed" ]; then
+            echo "::error::Could not determine the Swift version."
+            exit 1
+          fi
+          if [ "$(printf '%s\n%s\n' "$required" "$installed" | sort -V | head -1)" != "$required" ]; then
+            echo "::error::Expo SDK 57 needs Swift tools $required or newer (Xcode 26+); this runner has $installed. Bump the runner image."
+            exit 1
+          fi
 
       - run: npm ci
       - run: npm run build
