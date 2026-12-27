@@ -57,9 +57,8 @@ export type SignInOptions = {
    * the token's `nonce` claim, and checked against what was sent before the
    * promise resolves — a mismatch rejects with `ERR_TOKEN`.
    *
-   * Generate it on your server and compare it there too; that is what makes it
-   * replay protection rather than decoration. When omitted, a random nonce is
-   * generated and checked locally.
+   * Generate it on your server and compare it there too. When omitted, Android
+   * generates a random nonce and iOS uses the SDK default.
    */
   nonce?: string;
 };

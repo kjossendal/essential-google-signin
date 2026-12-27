@@ -46,8 +46,7 @@ export default function App() {
         setWebClientId(config.webClientId);
         setStatus(`Configured — web client ID ${config.webClientId ?? "missing"}`);
 
-        // Signs a returning user back in with no UI. A first launch lands in
-        // ERR_NO_CREDENTIAL, which is expected rather than a failure.
+        // Android may show an account chooser even for returning users.
         const restored = await EssentialGoogleSignin.signInSilently();
         if (cancelled) return;
         setUser(restored);
@@ -55,9 +54,10 @@ export default function App() {
       } catch (error) {
         if (cancelled) return;
         if (
+          isCancelledError(error) ||
           getGoogleSigninErrorCode(error) === GoogleSigninErrorCode.NoCredential
         ) {
-          setStatus("No previous session — sign in to continue.");
+          setStatus("Sign in to continue.");
           return;
         }
         setStatus(`Setup failed: ${describe(error)}`);
@@ -173,6 +173,16 @@ export default function App() {
     );
   }, []);
 
+  if (!isNative) {
+    return (
+      <View style={styles.content}>
+        <Text style={styles.heading}>essential-google-signin</Text>
+        <Text style={styles.status}>{status}</Text>
+        <GoogleSigninButton />
+      </View>
+    );
+  }
+
   const claims: JwtClaims | null = user ? safeDecode(user.idToken) : null;
 
   return (
@@ -205,16 +215,11 @@ export default function App() {
             </View>
           ) : (
             <View style={styles.stack}>
-              <Button
-                title="Sign in with Google"
-                onPress={signIn}
-                disabled={!isNative}
-              />
+              <Button title="Sign in with Google" onPress={signIn} />
               <GoogleSigninButton
                 size={Size.Wide}
                 color={Color.Light}
                 onPress={signIn}
-                disabled={!isNative}
               />
             </View>
           )}

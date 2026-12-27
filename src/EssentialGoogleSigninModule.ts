@@ -32,8 +32,10 @@ declare class EssentialGoogleSigninModule extends NativeModule {
   signIn(options?: SignInOptions): Promise<GoogleUser>;
 
   /**
-   * Signs a returning user in without any UI, and refreshes their ID token.
+   * Restores the saved iOS session or requests a previously authorized Android
+   * account. Android can still show an account chooser.
    *
+   * @throws `ERR_SIGN_IN_CANCELLED` if the Android chooser is dismissed.
    * @throws `ERR_NO_CREDENTIAL` when nobody is signed in — the expected outcome
    * on a first launch, not an error worth surfacing.
    */
@@ -42,10 +44,8 @@ declare class EssentialGoogleSigninModule extends NativeModule {
   /**
    * The currently signed-in user, or `null`.
    *
-   * On iOS this reads the SDK's persisted session, so it survives restarts.
-   * Android's Credential Manager keeps no session, so it reports the last user
-   * who signed in **during this process** and returns `null` after a restart —
-   * use `signInSilently()` there.
+   * Reads the in-memory user. After a restart, use `signInSilently()` to
+   * restore the iOS session or request a returning Android account.
    */
   getCurrentUser(): Promise<GoogleUser | null>;
 

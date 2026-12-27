@@ -19,6 +19,16 @@ const {
 describe("web fallback", () => {
   const webModule = require("../src/EssentialGoogleSigninModule.web").default;
 
+  it("renders no web button and preserves the native button constants", () => {
+    const { GoogleSigninButton, Color, Size } =
+      require("../src/EssentialGoogleSigninButton.web");
+    expect(
+      GoogleSigninButton({ size: Size.Wide, color: Color.Light }),
+    ).toBeNull();
+    expect(GoogleSigninButton.Size).toBe(Size);
+    expect(GoogleSigninButton.Color).toBe(Color);
+  });
+
   it("rejects the sign-in methods with ERR_NOT_SUPPORTED", async () => {
     for (const call of [
       () => webModule.configure(),

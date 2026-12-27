@@ -1,7 +1,7 @@
 apply plugin: 'com.android.library'
 
 group = 'com.jossendal.essentialgooglesignin'
-version = '1.0.0'
+version = '1.0.1'
 
 def expoModulesCorePlugin = new File(project(":expo-modules-core").projectDir.absolutePath, "ExpoModulesCorePlugin.gradle")
 apply from: expoModulesCorePlugin
@@ -35,7 +35,7 @@ android {
   namespace "com.jossendal.essentialgooglesignin"
   defaultConfig {
     versionCode 1
-    versionName "1.0.0"
+    versionName "1.0.1"
   }
   lintOptions {
     abortOnError false
@@ -47,11 +47,11 @@ dependencies {
   implementation "androidx.credentials:credentials:${safeExtGet('credentialsVersion', '1.6.0')}"
   implementation "androidx.credentials:credentials-play-services-auth:${safeExtGet('credentialsVersion', '1.6.0')}"
 
-  // GetGoogleIdOption / GoogleIdTokenCredential.
+  // 1.2.1 uses Kotlin 2.4 metadata, which Expo SDK 57's compiler cannot read.
   implementation "com.google.android.libraries.identity.googleid:googleid:${safeExtGet('googleIdVersion', '1.2.0')}"
 
   // GoogleApiAvailability for hasPlayServices(), and SignInButton for the native button view.
-  implementation "com.google.android.gms:play-services-base:${safeExtGet('playServicesBaseVersion', '18.10.0')}"
+  implementation "com.google.android.gms:play-services-base:${safeExtGet('playServicesBaseVersion', '18.11.1')}"
 
   // Coroutines come from expo-modules-core, which exposes them as an api dependency.
   // ID tokens are decoded locally (see EssentialGoogleSigninModule.decodeIdTokenClaims),

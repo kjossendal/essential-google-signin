@@ -1,11 +1,7 @@
 /**
- * Non-interactive checks over the module's contract.
- *
- * Everything here runs without a tap and without destroying session state, so
- * it is safe to re-run. The two things that need a human — cancelling the sheet
- * and a nonce round-trip — live in App.tsx as their own buttons, and
- * `revokeAccess()` is only exercised on Android, where it is contractually a
- * rejection rather than an actual revoke.
+ * Android may show a chooser during signInSilently(). The cancellation and
+ * nonce tests have separate buttons. Only test revokeAccess() on Android,
+ * where it must reject without revoking access.
  */
 import EssentialGoogleSignin, {
   GoogleSigninErrorCode,
@@ -171,13 +167,14 @@ export async function runChecks(): Promise<CheckResult[]> {
     });
   } catch (error) {
     const code = getGoogleSigninErrorCode(error);
+    const noCredential = code === GoogleSigninErrorCode.NoCredential;
+    const cancelled = code === GoogleSigninErrorCode.Cancelled;
     results.push({
       name: "signInSilently()",
-      status: code === GoogleSigninErrorCode.NoCredential ? "pass" : "fail",
-      detail:
-        code === GoogleSigninErrorCode.NoCredential
-          ? "ERR_NO_CREDENTIAL (nobody signed in — expected)"
-          : describe(error),
+      status: cancelled ? "skip" : noCredential ? "pass" : "fail",
+      detail: noCredential
+        ? "ERR_NO_CREDENTIAL (nobody signed in — expected)"
+        : describe(error),
     });
   }
 

@@ -2,6 +2,9 @@ import { requireNativeView } from "expo";
 import { StyleSheet } from "react-native";
 
 import type { GoogleSigninButtonProps } from "./EssentialGoogleSignin.types";
+import { Color, Size } from "./buttonConstants";
+
+export { Color, Size };
 
 type NativeButtonProps = Omit<GoogleSigninButtonProps, "onPress"> & {
   onButtonPress?: () => void;
@@ -10,9 +13,6 @@ type NativeButtonProps = Omit<GoogleSigninButtonProps, "onPress"> & {
 const NativeButton = requireNativeView<NativeButtonProps>(
   "EssentialGoogleSignin",
 );
-
-export const Size = { Standard: 0, Wide: 1, Icon: 2 } as const;
-export const Color = { Light: "light", Dark: "dark" } as const;
 
 export function GoogleSigninButton({
   size = Size.Standard,

@@ -10,7 +10,7 @@ audience is your **web client ID** — so one backend verification path covers i
 
 - Android Credential Manager (the modern replacement for `GoogleSignInClient`)
 - Official GoogleSignIn SDK on iOS
-- Silent sign-in / session restore on both platforms
+- Session restore on iOS and returning-account sign-in on Android
 - One set of error codes across platforms, including a distinct code for user cancellation
 - Automatic native configuration through an Expo config plugin — no AppDelegate edits
 - Fully typed, no runtime dependencies
@@ -21,7 +21,7 @@ audience is your **web client ID** — so one backend verification path covers i
 | | |
 | --- | --- |
 | Expo SDK | 54 or newer (developed and tested against SDK 57) |
-| iOS | 15.1+ |
+| iOS | 16.4+ |
 | Android | API 24+ (Android 7.0), with Google Play Services **23.08.15 or newer** |
 | Web | Not supported — see [Web](#web) |
 
@@ -125,16 +125,18 @@ export default function App() {
       await EssentialGoogleSignin.configure();
 
       try {
-        // Signs a returning user back in with no UI, and refreshes their ID token.
+        // Android may show a chooser if multiple accounts qualify.
         setUser(await EssentialGoogleSignin.signInSilently());
       } catch (error) {
-        // Nobody signed in yet — the expected first-launch outcome.
+        if (isCancelledError(error)) return;
         if (getGoogleSigninErrorCode(error) !== GoogleSigninErrorCode.NoCredential) {
           throw error;
         }
       }
     })();
   }, []);
+
+  if (Platform.OS === "web") return null;
 
   const signIn = async () => {
     try {
@@ -186,7 +188,7 @@ import EssentialGoogleSignin, { GoogleSigninButton } from "essential-google-sign
 | `disabled` | `boolean` |
 | `onPress` | Called when the native button is tapped |
 
-Native-only. It renders nothing useful on web.
+On web the component renders `null`.
 
 ## API
 
@@ -218,8 +220,8 @@ Runs the interactive flow and resolves with the signed-in user.
 type SignInOptions = {
   /**
    * Sent verbatim and checked against the token's `nonce` claim before resolving.
-   * Generate it on your server and compare it there too. Omitted: a random nonce
-   * is generated and checked locally.
+   * Generate it on your server and compare it there too. When omitted,
+   * Android generates a nonce and iOS uses the SDK default.
    */
   nonce?: string;
 };
@@ -230,18 +232,20 @@ rejection as a failure.
 
 ### `signInSilently(): Promise<GoogleUser>`
 
-Signs a returning user in without any UI and refreshes their ID token. On Android it asks Credential
-Manager only for accounts that already authorized this app; on iOS it restores the SDK's persisted
-session.
+On iOS, restores the SDK's saved session and refreshes expired tokens. On Android, asks
+Credential Manager for previously authorized accounts with automatic selection enabled.
+Android can still show a chooser, for example when multiple accounts qualify. Handle
+`ERR_SIGN_IN_CANCELLED` if the user dismisses it. If your app must avoid UI at launch,
+wait for a user action before calling this method on Android.
 
 Rejects with `ERR_NO_CREDENTIAL` when nobody is signed in — the expected first-launch outcome, not
 an error worth surfacing.
 
 ### `getCurrentUser(): Promise<GoogleUser | null>`
 
-On iOS this reads the SDK's persisted session and survives app restarts. Android's Credential
-Manager keeps no session, so it reports the user who signed in **during this process** and returns
-`null` after a restart — use `signInSilently()` there.
+Reads the current user without starting a sign-in or restoring a saved session. After a cold
+start, call `signInSilently()` to restore the iOS session or request a returning Android account.
+Android only remembers the last sign-in during the current process.
 
 ### `signOut(): Promise<void>`
 
@@ -336,17 +340,18 @@ server, where the check is meaningful.
 | --- | --- | --- |
 | Implementation | Credential Manager | GoogleSignIn SDK |
 | Session persists across restarts | No — use `signInSilently()` | Yes |
-| `getCurrentUser()` after a restart | `null` | The stored user |
+| `getCurrentUser()` after a restart | `null` | `null` until restored or signed in |
 | `revokeAccess()` | `ERR_NOT_SUPPORTED` | Supported |
 | `locale` claim | Usually present | Usually absent |
 | `androidAutoSelectEnabled` | Applies | Ignored |
 
 ## Web
 
-Web is not supported — this wraps two native SDKs. The module still imports cleanly so your bundle
-builds: `hasPlayServices()` resolves `false`, `getCurrentUser()` resolves `null`, and the sign-in
-methods reject with `ERR_NOT_SUPPORTED`. Gate on `Platform.OS`, or integrate Google Identity
-Services for the web separately.
+**Web authentication is unsupported.** As of 1.0.1, Expo web apps can import the package and
+render `GoogleSigninButton` safely. The button renders `null` and loads no Google scripts.
+`hasPlayServices()` resolves to `false` and `getCurrentUser()` resolves to `null`. All other
+methods, including `configure()`, reject with `ERR_NOT_SUPPORTED`. Check `Platform.OS` before
+calling them.
 
 ## Troubleshooting
 
@@ -432,9 +437,13 @@ npm test
 
 cd example
 npm install
+npm run test:web     # exports the example and opens it in headless Chrome
 npx expo prebuild --clean
 npx expo run:ios      # or run:android
 ```
+
+Set the example client IDs using `example/.env.dummy` as a template. Use public client IDs
+only. The web smoke test requires Chrome and works with placeholder IDs.
 
 The example app doubles as a test harness. **Run checks** exercises the whole API and asserts the
 contract — that `configure()` returns the client IDs, that the user object's optional fields are

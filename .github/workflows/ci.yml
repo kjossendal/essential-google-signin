@@ -15,6 +15,8 @@ env:
   EXPO_PUBLIC_WEB_CLIENT_ID: ci-web.apps.googleusercontent.com
   EXPO_PUBLIC_IOS_CLIENT_ID: 000000-ci-ios.apps.googleusercontent.com
   EXPO_PUBLIC_ANDROID_CLIENT_ID: ci-android.apps.googleusercontent.com
+  NODE_VERSION: 24
+  JAVA_VERSION: 17
 
 jobs:
   javascript:
@@ -25,7 +27,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - run: npm ci
@@ -40,14 +42,14 @@ jobs:
         run: npm pack --dry-run
 
   prebuild:
-    name: Config plugin (prebuild)
+    name: Web smoke test and config plugin
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - run: npm ci
@@ -55,6 +57,10 @@ jobs:
 
       - run: npm ci
         working-directory: example
+
+      - name: Load the exported example in Chrome
+        working-directory: example
+        run: npm run test:web
 
       # Runs the config plugin for real. The AppDelegate no-op that shipped in
       # 0.5.x would have been caught here.
@@ -92,13 +98,13 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
+          java-version: ${{ env.JAVA_VERSION }}
 
       - run: npm ci
       - run: npm run build
@@ -119,13 +125,13 @@ jobs:
     # Expo SDK 57 ships Swift packages (expo-modules-jsi, expo-modules-macros-plugin)
     # declaring swift-tools-version 6.2, which needs Xcode 26. macos-15 tops out at
     # Xcode 16 / Swift 6.1 and fails to resolve them.
-    runs-on: macos-26
+    runs-on: ${{ vars.MACOS_XCODE_VERSION || 'macos-26' }}
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
           cache: npm
 
       - name: Check the Swift toolchain
