@@ -58,9 +58,17 @@ jobs:
       - run: npm ci
         working-directory: example
 
-      - name: Load the exported example in Chrome
+      - name: Test Expo web in Chrome
         working-directory: example
         run: npm run test:web
+
+      - name: Test standalone React without Expo or React Native
+        working-directory: example-web
+        env:
+          VITE_GOOGLE_CLIENT_ID: ${{ env.EXPO_PUBLIC_WEB_CLIENT_ID }}
+        run: |
+          npm ci
+          npm test
 
       # Runs the config plugin for real. The AppDelegate no-op that shipped in
       # 0.5.x would have been caught here.

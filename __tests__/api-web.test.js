@@ -16,31 +16,43 @@ const {
   isCancelledError,
 } = require("../src/errors");
 
-describe("web fallback", () => {
+describe("web API", () => {
   const webModule = require("../src/EssentialGoogleSigninModule.web").default;
 
-  it("renders no web button and preserves the native button constants", () => {
-    const { GoogleSigninButton, Color, Size } =
-      require("../src/EssentialGoogleSigninButton.web");
-    expect(
-      GoogleSigninButton({ size: Size.Wide, color: Color.Light }),
-    ).toBeNull();
+  it("preserves the native button constants", () => {
+    const {
+      GoogleSigninButton,
+      Color,
+      Size,
+    } = require("../src/EssentialGoogleSigninButton.web");
     expect(GoogleSigninButton.Size).toBe(Size);
     expect(GoogleSigninButton.Color).toBe(Color);
   });
 
   it("rejects the sign-in methods with ERR_NOT_SUPPORTED", async () => {
     for (const call of [
-      () => webModule.configure(),
       () => webModule.signIn(),
       () => webModule.signInSilently(),
-      () => webModule.signOut(),
-      () => webModule.revokeAccess(),
     ]) {
       await expect(call()).rejects.toMatchObject({
         code: GoogleSigninErrorCode.NotSupported,
       });
     }
+  });
+
+  it("is safe to import during server rendering", async () => {
+    await expect(webModule.configure()).rejects.toMatchObject({
+      code: "ERR_CONFIG",
+    });
+    await expect(
+      webModule.configure({
+        webClientId: "test.apps.googleusercontent.com",
+      }),
+    ).rejects.toMatchObject({ code: "ERR_NO_UI_CONTEXT" });
+    await expect(webModule.signOut()).resolves.toBeUndefined();
+    await expect(webModule.revokeAccess()).rejects.toMatchObject({
+      code: "ERR_NOT_CONFIGURED",
+    });
   });
 
   it("reports no Play Services rather than throwing, so callers can gate on it", async () => {
@@ -53,6 +65,14 @@ describe("web fallback", () => {
 });
 
 describe("error helpers", () => {
+  it("accepts legacy string codes and normalizes undocumented values", () => {
+    const known = getGoogleSigninErrorCode({ code: "ERR_TOKEN" });
+    expect(new GoogleSigninError(known, "Invalid").code).toBe("ERR_TOKEN");
+    const error = new GoogleSigninError("UNRECOGNIZED", "Failed");
+    expect(error.code).toBe(GoogleSigninErrorCode.SignInFailed);
+    expect(error.message).toBe("Failed");
+  });
+
   it("reads the code off a rejection", () => {
     const error = new GoogleSigninError(
       GoogleSigninErrorCode.Cancelled,

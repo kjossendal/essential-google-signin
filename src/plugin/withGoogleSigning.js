@@ -3,12 +3,16 @@ const {
   withAndroidManifest,
   withDangerousMod,
   withInfoPlist,
-} = require("@expo/config-plugins");
-const {
-  mergeContents,
-} = require("@expo/config-plugins/build/utils/generateCode");
+} = require("expo/config-plugins");
 const fs = require("fs");
+const { createRequire } = require("node:module");
 const path = require("path");
+
+// Expo owns this dependency. It may be installed only under Expo's node_modules.
+const requireFromExpo = createRequire(require.resolve("expo/package.json"));
+const { mergeContents } = requireFromExpo(
+  "@expo/config-plugins/build/utils/generateCode",
+);
 
 const pkg = require("../../package.json");
 

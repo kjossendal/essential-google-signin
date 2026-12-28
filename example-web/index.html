@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Google Sign-In · React example</title>
+    <style>
+      * { box-sizing: border-box }
+      body { margin: 0; background: #edf3f0; color: #17332c; font: 16px/1.55 system-ui, sans-serif }
+      #root { min-height: 100svh; display: grid; place-items: center; padding: 16px }
+      main { width: min(100%, 420px); padding: 32px; border-radius: 18px; background: white; box-shadow: 0 14px 40px #1b493411 }
+      small { color: #256a56; font: 600 13px monospace }
+      h1 { font-size: 26px; line-height: 1.25; margin: 16px 0 8px }
+      p { color: #495f59; overflow-wrap: anywhere; margin: 8px 0 24px }
+      .actions { display: flex; gap: 12px; flex-wrap: wrap }
+      button { background: #195c4b; border: 1px solid #195c4b; color: white; padding: 10px 15px; border-radius: 8px; font: inherit; cursor: pointer }
+      button + button { background: white; color: #195c4b }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/main.tsx"></script>
+  </body>
+</html>

@@ -8,22 +8,16 @@ jest.mock("fs", () => ({
   writeFileSync: jest.fn(),
 }));
 
-jest.mock("@expo/config-plugins/build/utils/generateCode", () => ({
-  mergeContents: jest.fn(({ src, newSrc }) => ({
-    contents: src + newSrc,
-    didMerge: true,
-    didClear: false,
-  })),
-}));
-
 // The mods are stubbed, but createRunOncePlugin is the real implementation so
 // the run-once behavior is actually exercised.
-jest.mock("@expo/config-plugins", () => {
-  const actual = jest.requireActual("@expo/config-plugins");
+jest.mock("expo/config-plugins", () => {
+  const actual = jest.requireActual("expo/config-plugins");
   return {
     createRunOncePlugin: actual.createRunOncePlugin,
     withAndroidManifest: (config, action) => {
-      const modResults = config.__manifest ?? { manifest: { application: [{}] } };
+      const modResults = config.__manifest ?? {
+        manifest: { application: [{}] },
+      };
       const next = action({ ...config, modResults });
       return { ...config, __manifest: next.modResults };
     },
@@ -69,13 +63,13 @@ const metaValue = (config, name) =>
 describe("option validation", () => {
   it("requires webClientId", () => {
     expect(() =>
-      withGoogleSignIn(baseConfig(), { iosClientId: VALID.iosClientId }),
+      withGoogleSignIn(baseConfig(), { iosClientId: VALID.iosClientId })
     ).toThrow(/"webClientId" is required/);
   });
 
   it("requires iosClientId when the project targets iOS", () => {
     expect(() =>
-      withGoogleSignIn(baseConfig(), { webClientId: VALID.webClientId }),
+      withGoogleSignIn(baseConfig(), { webClientId: VALID.webClientId })
     ).toThrow(/"iosClientId" is required/);
   });
 
@@ -103,7 +97,7 @@ describe("option validation", () => {
       withGoogleSignIn(baseConfig(), {
         ...VALID,
         webClientId: "not-a-client-id",
-      }),
+      })
     ).toThrow(/does not look like an OAuth client ID/);
   });
 
@@ -112,7 +106,7 @@ describe("option validation", () => {
       withGoogleSignIn(baseConfig(), {
         ...VALID,
         webClientId: VALID.iosClientId,
-      }),
+      })
     ).toThrow(/"webClientId" and "iosClientId" are the same value/);
   });
 
@@ -121,7 +115,7 @@ describe("option validation", () => {
       withGoogleSignIn(baseConfig(), {
         ...VALID,
         webClientId: VALID.androidClientId,
-      }),
+      })
     ).toThrow(/"webClientId" and "androidClientId" are the same value/);
   });
 });
@@ -140,7 +134,7 @@ describe("android", () => {
 
     expect(names).not.toContain("com.google.android.gms.games.WEB_CLIENT_ID");
     expect(names).not.toContain(
-      "com.google.android.gms.games.ANDROID_CLIENT_ID",
+      "com.google.android.gms.games.ANDROID_CLIENT_ID"
     );
   });
 
@@ -150,8 +144,8 @@ describe("android", () => {
 
     expect(
       permissions.filter(
-        (entry) => entry.$["android:name"] === "android.permission.INTERNET",
-      ),
+        (entry) => entry.$["android:name"] === "android.permission.INTERNET"
+      )
     ).toHaveLength(1);
   });
 
@@ -180,8 +174,8 @@ describe("android", () => {
 
     expect(
       metadata(config).filter(
-        (entry) => entry.$["android:name"] === WEB_CLIENT_META,
-      ),
+        (entry) => entry.$["android:name"] === WEB_CLIENT_META
+      )
     ).toHaveLength(1);
     expect(metaValue(config, WEB_CLIENT_META)).toBe(VALID.webClientId);
   });
@@ -222,22 +216,23 @@ describe("ios", () => {
 
   it("patches the Podfile for GoogleSignIn's module-map-less dependencies", () => {
     const fs = require("fs");
-    const {
-      mergeContents,
-    } = require("@expo/config-plugins/build/utils/generateCode");
+    fs.writeFileSync.mockClear();
 
     withGoogleSignIn(baseConfig(), VALID);
 
-    expect(mergeContents).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tag: "essential-google-signin-modular-headers",
-        anchor: /use_native_modules!/,
-        newSrc: expect.stringContaining("GoogleUtilities"),
-      }),
-    );
     expect(fs.writeFileSync).toHaveBeenCalledWith(
       "/fake/ios/Podfile",
-      expect.any(String),
+      expect.stringContaining("essential-google-signin-modular-headers")
+    );
+    const podfile = fs.writeFileSync.mock.calls[0][1];
+    expect(podfile).toContain(
+      "pod 'GoogleUtilities', :modular_headers => true"
+    );
+    expect(podfile).toContain(
+      "pod 'RecaptchaInterop', :modular_headers => true"
+    );
+    expect(podfile.indexOf("GoogleUtilities")).toBeGreaterThan(
+      podfile.indexOf("use_native_modules!")
     );
   });
 
@@ -246,7 +241,7 @@ describe("ios", () => {
 
     expect(plugin.toString()).not.toContain("withAppDelegate");
     expect(
-      require("../expo-module.config.json").apple.appDelegateSubscribers,
+      require("../expo-module.config.json").apple.appDelegateSubscribers
     ).toContain("EssentialGoogleSigninAppDelegate");
   });
 });

@@ -20,13 +20,7 @@ export type CheckResult = {
   detail: string;
 };
 
-const NULLABLE_FIELDS = [
-  "name",
-  "givenName",
-  "familyName",
-  "pictureUrl",
-  "locale",
-] as const;
+const NULLABLE_FIELDS = ["name", "givenName", "familyName", "pictureUrl", "locale"] as const;
 
 function describe(error: unknown): string {
   const code = getGoogleSigninErrorCode(error);
@@ -107,7 +101,11 @@ export async function runChecks(): Promise<CheckResult[]> {
 
   // configure()
   try {
-    const config = await EssentialGoogleSignin.configure();
+    const config = await EssentialGoogleSignin.configure(
+      Platform.OS === "web"
+        ? { webClientId: process.env.EXPO_PUBLIC_WEB_CLIENT_ID }
+        : undefined,
+    );
     webClientId = config.webClientId;
     results.push({
       name: "configure()",
@@ -126,10 +124,13 @@ export async function runChecks(): Promise<CheckResult[]> {
     const available = await EssentialGoogleSignin.hasPlayServices();
     results.push({
       name: "hasPlayServices()",
-      status: available ? "pass" : "fail",
-      detail: available
-        ? "available"
-        : "too old or missing — Credential Manager needs 23.08.15+",
+      status: available === (Platform.OS !== "web") ? "pass" : "fail",
+      detail:
+        Platform.OS === "web"
+          ? "not applicable"
+          : available
+          ? "available"
+          : "too old or missing — Credential Manager needs 23.08.15+",
     });
   } catch (error) {
     results.push({
@@ -154,6 +155,13 @@ export async function runChecks(): Promise<CheckResult[]> {
       status: "fail",
       detail: describe(error),
     });
+  }
+
+  if (Platform.OS === "web") {
+    if (current) {
+      results.push(checkUserShape(current), checkAudience(current, webClientId));
+    }
+    return results;
   }
 
   // signInSilently() — a miss is the expected first-launch outcome, not a failure.

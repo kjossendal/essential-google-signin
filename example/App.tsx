@@ -31,19 +31,26 @@ export default function App() {
   const [checks, setChecks] = useState<CheckResult[] | null>(null);
   const [showRawUser, setShowRawUser] = useState(false);
 
+  const [attempt, setAttempt] = useState(0);
+  const [setupFailed, setSetupFailed] = useState(false);
+
   useEffect(() => {
-    if (!isNative) {
-      setStatus("Google Sign-In is native-only. Nothing to configure on web.");
-      return;
-    }
+    setSetupFailed(false);
+    setStatus("Starting…");
 
     let cancelled = false;
 
     (async () => {
       try {
-        const config = await EssentialGoogleSignin.configure();
+        const config = await EssentialGoogleSignin.configure(
+          isNative ? undefined : { webClientId: process.env.EXPO_PUBLIC_WEB_CLIENT_ID },
+        );
         if (cancelled) return;
         setWebClientId(config.webClientId);
+        if (!isNative) {
+          setStatus("Sign in to continue.");
+          return;
+        }
         setStatus(`Configured — web client ID ${config.webClientId ?? "missing"}`);
 
         // Android may show an account chooser even for returning users.
@@ -60,6 +67,7 @@ export default function App() {
           setStatus("Sign in to continue.");
           return;
         }
+        setSetupFailed(true);
         setStatus(`Setup failed: ${describe(error)}`);
       }
     })();
@@ -67,7 +75,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [attempt]);
 
   const signIn = useCallback(async () => {
     try {
@@ -84,30 +92,23 @@ export default function App() {
     }
   }, []);
 
-  const signOut = useCallback(async () => {
+  const disconnect = useCallback(async (revoke: boolean) => {
     try {
-      await EssentialGoogleSignin.signOut();
-      setUser(null);
-      setStatus("Signed out.");
+      if (revoke) await EssentialGoogleSignin.revokeAccess();
+      else await EssentialGoogleSignin.signOut();
+      setStatus(revoke ? "Access revoked." : "Signed out.");
     } catch (error) {
-      setStatus(`Sign-out failed: ${describe(error)}`);
-    }
-  }, []);
-
-  const revokeAccess = useCallback(async () => {
-    try {
-      await EssentialGoogleSignin.revokeAccess();
-      setUser(null);
-      setStatus("Access revoked.");
-    } catch (error) {
-      if (
-        getGoogleSigninErrorCode(error) === GoogleSigninErrorCode.NotSupported
-      ) {
+      if (revoke && getGoogleSigninErrorCode(error) === GoogleSigninErrorCode.NotSupported) {
         setStatus("Revoking on-device is iOS-only — revoke from your backend.");
         return;
       }
-      setStatus(`Revoke failed: ${describe(error)}`);
+      setStatus(`${revoke ? "Revoke" : "Sign-out"} failed: ${describe(error)}`);
+      if (isNative) return;
     }
+    // Web SDK cleanup can fail after the local user has been cleared.
+    setUser(isNative ? null : await EssentialGoogleSignin.getCurrentUser());
+    setChecks(null);
+    setShowRawUser(false);
   }, []);
 
   /**
@@ -173,16 +174,6 @@ export default function App() {
     );
   }, []);
 
-  if (!isNative) {
-    return (
-      <View style={styles.content}>
-        <Text style={styles.heading}>essential-google-signin</Text>
-        <Text style={styles.status}>{status}</Text>
-        <GoogleSigninButton />
-      </View>
-    );
-  }
-
   const claims: JwtClaims | null = user ? safeDecode(user.idToken) : null;
 
   return (
@@ -210,17 +201,43 @@ export default function App() {
                   {JSON.stringify({ ...user, idToken: "…" }, null, 2)}
                 </Text>
               ) : null}
-              <Button title="Sign out" onPress={signOut} />
-              <Button title="Revoke access" onPress={revokeAccess} />
+              <Button title="Sign out" onPress={() => disconnect(false)} />
+              <Button title="Revoke access" onPress={() => disconnect(true)} />
             </View>
           ) : (
             <View style={styles.stack}>
-              <Button title="Sign in with Google" onPress={signIn} />
+              {setupFailed && (
+                <Button title="Retry setup" onPress={() => setAttempt((value) => value + 1)} />
+              )}
+              {isNative && <Text style={styles.hint}>Callbacks (onSuccess / onError)</Text>}
               <GoogleSigninButton
                 size={Size.Wide}
                 color={Color.Light}
-                onPress={signIn}
+                disabled={!webClientId}
+                onSuccess={(result) => {
+                  setUser(result);
+                  setStatus(`Signed in as ${result.email}`);
+                  setChecks(null);
+                }}
+                onError={(error) =>
+                  setStatus(
+                    error.code === GoogleSigninErrorCode.Cancelled
+                      ? `Sign-in cancelled. (${error.code})`
+                      : `Sign-in failed: ${error.message} (${error.code})`,
+                  )
+                }
               />
+              {isNative && (
+                <>
+                  <Text style={styles.hint}>Manual sign-in (onPress)</Text>
+                  <GoogleSigninButton
+                    size={Size.Wide}
+                    color={Color.Dark}
+                    disabled={!webClientId}
+                    onPress={signIn}
+                  />
+                </>
+              )}
             </View>
           )}
         </Group>
@@ -240,54 +257,57 @@ export default function App() {
               <Field label="Subject" value={claims.sub ?? null} />
               <Field label="Nonce" value={claims.nonce ?? null} />
               <Field label="Expiry" value={describeExpiry(claims.exp)} />
-              <Field
-                label="email_verified claim"
-                value={String(claims.email_verified)}
-              />
+              <Field label="email_verified claim" value={String(claims.email_verified)} />
             </View>
           </Group>
         ) : null}
 
-        <Group title="Checks">
-          <View style={styles.stack}>
-            <Button title="Run checks" onPress={runAllChecks} />
-            {checks?.map((check) => (
-              <View key={check.name} style={styles.checkRow}>
-                <Text style={styles.checkName}>
-                  {icon(check.status)} {check.name}
-                </Text>
-                <Text style={styles.checkDetail}>{check.detail}</Text>
+        {webClientId && (
+          <Group title="Checks">
+            <View style={styles.stack}>
+              <Button title="Run checks" onPress={runAllChecks} />
+              {checks?.map((check) => (
+                <View key={check.name} style={styles.checkRow}>
+                  <Text style={styles.checkName}>
+                    {icon(check.status)} {check.name}
+                  </Text>
+                  <Text style={styles.checkDetail}>{check.detail}</Text>
+                </View>
+              ))}
+            </View>
+          </Group>
+        )}
+
+        {isNative && (
+          <>
+            <Group title="Interactive checks">
+              <View style={styles.stack}>
+                <Text style={styles.hint}>Each of these needs you to act.</Text>
+                <Button title="Cancel test (dismiss the sheet)" onPress={cancelTest} />
+                <Button title="Nonce round-trip (sign in)" onPress={nonceTest} />
               </View>
-            ))}
-          </View>
-        </Group>
+            </Group>
 
-        <Group title="Interactive checks">
-          <View style={styles.stack}>
-            <Text style={styles.hint}>Each of these needs you to act.</Text>
-            <Button title="Cancel test (dismiss the sheet)" onPress={cancelTest} />
-            <Button title="Nonce round-trip (sign in)" onPress={nonceTest} />
-          </View>
-        </Group>
-
-        <Group title="Diagnostics">
-          <View style={styles.stack}>
-            <Button
-              title="Check Play Services"
-              onPress={async () => {
-                const available = await EssentialGoogleSignin.hasPlayServices();
-                Alert.alert("Play Services", String(available));
-              }}
-            />
-            <Button
-              title="Read current user"
-              onPress={async () => {
-                const current = await EssentialGoogleSignin.getCurrentUser();
-                Alert.alert("Current user", current?.email ?? "none");
-              }}
-            />
-          </View>
-        </Group>
+            <Group title="Diagnostics">
+              <View style={styles.stack}>
+                <Button
+                  title="Check Play Services"
+                  onPress={async () => {
+                    const available = await EssentialGoogleSignin.hasPlayServices();
+                    Alert.alert("Play Services", String(available));
+                  }}
+                />
+                <Button
+                  title="Read current user"
+                  onPress={async () => {
+                    const current = await EssentialGoogleSignin.getCurrentUser();
+                    Alert.alert("Current user", current?.email ?? "none");
+                  }}
+                />
+              </View>
+            </Group>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

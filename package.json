@@ -1,7 +1,7 @@
 {
   "name": "essential-google-signin",
-  "version": "1.0.1",
-  "description": "Native Google Sign-In for Expo using Android Credential Manager and iOS GoogleSignIn SDK",
+  "version": "1.1.0",
+  "description": "Google Sign-In for Expo, React Native and React web apps using Credential Manager, GoogleSignIn for iOS and Google Identity Services",
   "main": "build/index.js",
   "types": "build/index.d.ts",
   "files": [
@@ -15,15 +15,16 @@
     "CHANGELOG.md"
   ],
   "scripts": {
-    "build": "expo-module build",
+    "build": "expo-module tsc && npm run build:web",
     "clean": "expo-module clean",
     "lint": "expo-module lint",
     "test": "expo-module test",
     "prepare": "expo-module prepare",
-    "prepublishOnly": "expo-module prepublishOnly",
+    "prepublishOnly": "expo-module prepublishOnly && npm run build:web",
     "expo-module": "expo-module",
     "open:ios": "xed example/ios",
-    "open:android": "open -a \"Android Studio\" example/android"
+    "open:android": "open -a \"Android Studio\" example/android",
+    "build:web": "esbuild src/web/index.mts --bundle --format=esm --jsx=automatic --external:react --sourcemap --outfile=build/web/index.mjs"
   },
   "keywords": [
     "react-native",
@@ -33,7 +34,9 @@
     "authentication",
     "oauth",
     "essential-google-signin",
-    "EssentialGoogleSignin"
+    "EssentialGoogleSignin",
+    "react",
+    "google-identity-services"
   ],
   "repository": {
     "url": "git+https://github.com/kjossendal/essential-google-signin.git",
@@ -48,15 +51,35 @@
   "devDependencies": {
     "@types/react": "~19.2.4",
     "babel-preset-expo": "~57.0.17",
+    "esbuild": "^0.28.2",
     "expo": "~57.0.34",
     "expo-module-scripts": "56.0.3",
     "react": "19.2.3",
     "react-native": "0.86.3"
   },
   "peerDependencies": {
-    "@expo/config-plugins": ">=9.0.0",
     "expo": ">=54.0.0",
     "react": "*",
     "react-native": "*"
+  },
+  "exports": {
+    ".": {
+      "types": "./build/index.d.ts",
+      "default": "./build/index.js"
+    },
+    "./web": {
+      "types": "./build/web/index.d.mts",
+      "default": "./build/web/index.mjs"
+    },
+    "./app.plugin": "./app.plugin.js",
+    "./*": "./*"
+  },
+  "peerDependenciesMeta": {
+    "expo": {
+      "optional": true
+    },
+    "react-native": {
+      "optional": true
+    }
   }
 }

@@ -1,10 +1,13 @@
 # essential-google-signin
 
-Native Google Sign-In for Expo, built on the Android Credential Manager API and the official
-GoogleSignIn SDK for iOS.
+Google Sign-In for Android, iOS, Expo web and standalone React apps. All platforms return
+a `GoogleUser` with an ID token whose audience is your **web client ID**.
 
-Both platforms return the **same user object**, built from the claims of the **same ID token**, whose
-audience is your **web client ID** — so one backend verification path covers iOS and Android.
+| App | Import from | Setup |
+| --- | --- | --- |
+| React DOM (Vite, Next.js) | `essential-google-signin/web` | [Web](#web) |
+| Expo web | `essential-google-signin` | [Web](#web) |
+| Expo Android and iOS | `essential-google-signin` | [Native configuration](#native-configuration) |
 
 ## Features
 
@@ -14,25 +17,29 @@ audience is your **web client ID** — so one backend verification path covers i
 - One set of error codes across platforms, including a distinct code for user cancellation
 - Automatic native configuration through an Expo config plugin — no AppDelegate edits
 - Fully typed, no runtime dependencies
-- Web is not supported (native SDKs only), but the module loads and degrades predictably
+- Official Google Identity Services button for browsers, with a React-only entry point
 
 ## Requirements
 
 | | |
 | --- | --- |
-| Expo SDK | 54 or newer (developed and tested against SDK 57) |
+| Expo SDK (Expo apps only) | 54 or newer (developed and tested against SDK 57) |
 | iOS | 16.4+ |
 | Android | API 24+ (Android 7.0), with Google Play Services **23.08.15 or newer** |
-| Web | Not supported — see [Web](#web) |
+| Web | React DOM with hooks, HTTPS or localhost, and [Google Identity Services](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid) |
 
 ## Install
+
+For standalone React apps, run `npm install essential-google-signin` and use the
+[`/web` entry point](#web). You can use it without Expo or React Native.
+
+For Expo apps, run
 
 ```bash
 npx expo install essential-google-signin
 ```
 
-This module needs custom native code. It works with `expo prebuild` / development builds, and does
-not run in Expo Go.
+Android and iOS require a development build with native code. Expo Go cannot load this module.
 
 ## Google Cloud setup
 
@@ -40,9 +47,11 @@ You need up to three OAuth 2.0 client IDs from the
 [Google Cloud console](https://console.cloud.google.com/apis/credentials), under
 **APIs & Services → Credentials**.
 
-**Web client ID — required on both platforms.** Create a client of type *Web application*. Despite
-the name it has nothing to do with web support: Android signs in against it, and on iOS it becomes
-the ID token's audience so your backend has one value to verify.
+**Web client ID — required on every platform.** Create a client of type *Web application*.
+For browser apps, add each site to **Authorized JavaScript origins**. Include the scheme,
+hostname and port, with no path. For local development add `http://localhost` and each
+port you use, such as `http://localhost:5173` (Vite) or `http://localhost:8081` (Expo).
+Use HTTPS in production. Keep client secrets off the client.
 
 **iOS client ID — required for iOS.** Create a client of type *iOS* with your bundle identifier.
 
@@ -56,7 +65,87 @@ cd android && ./gradlew signingReport   # SHA1 under "Variant: debug"
 Registering that client is what lets Google match your app; the client ID string itself is never
 sent by Credential Manager, so passing it to the plugin is optional and only recorded for debugging.
 
-## Configuration
+## Web
+
+Use `essential-google-signin/web` in standalone React apps. In Expo web, use the same
+code with the root import `essential-google-signin`. Use one entry point per page.
+
+```tsx
+"use client";
+
+import { useEffect, useState } from "react";
+import Google, { GoogleSigninButton, type GoogleUser } from "essential-google-signin/web";
+
+export function Login({ webClientId }: { webClientId: string }) {
+  const [user, setUser] = useState<GoogleUser | null>(null);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    Google.configure({ webClientId }).catch((e) => setError(String(e)));
+  }, [webClientId]);
+
+  return (
+    <>
+      {error && <p role="alert">{error}</p>}
+      {user ? (
+        <button onClick={async () => {
+          try {
+            await Google.signOut();
+          } catch (e) {
+            setError(String(e));
+          } finally {
+            setUser(await Google.getCurrentUser());
+          }
+        }}>
+          Sign out {user.email}
+        </button>
+      ) : (
+        <GoogleSigninButton
+          onSuccess={(account) => {
+            // Display only. Verify account.idToken on your backend before granting access.
+            setError("");
+            setUser(account);
+          }}
+          onError={(error) => setError(error.message)}
+        />
+      )}
+    </>
+  );
+}
+```
+
+### Browser behavior
+
+- **Configuration.** Call `configure({ webClientId })` in a client effect. Imports and server
+  rendering do not access the DOM. The button waits for configuration. Concurrent calls with
+  identical options share initialization, including in React Strict Mode. Retry a failed
+  script load by calling `configure` again. Avoid initializing GIS separately on the same page.
+- **Interaction.** Google controls the popup and button. Use `onSuccess` and `onError`.
+  The button renders nothing when disabled or missing `onSuccess`. Google does not report
+  every dismissal, so avoid locking your UI while awaiting a callback. Both `signIn()` and
+  `signInSilently()` reject with `ERR_NOT_SUPPORTED` on web. See
+  [Google's button integration rules](https://developers.google.com/identity/gsi/web/guides/integrate).
+- **Sessions.** `getCurrentUser()` returns the in-memory user until token expiry, reload,
+  sign-out or revocation. The library writes no tokens to browser storage. Use your own
+  backend session for persistence. `signOut()` clears the local user and disables Google
+  auto-selection. It leaves the user's Google session alone. `revokeAccess()` asks Google
+  to revoke consent for the current account. It requires an unexpired user.
+  If disabling auto-selection fails after sign-out or successful revocation, the
+  local user has already been cleared. Call `getCurrentUser()` to refresh your UI
+  even when the operation rejects.
+- **Nonce.** To bind sign-in to a server challenge, pass `webNonce` with `webClientId`
+  before the first button appears. A missing or mismatched claim yields `ERR_TOKEN`.
+  [Google's initialization](https://developers.google.com/identity/gsi/web/reference/js-reference)
+  is page-wide. After a successful nonce-bound login, load a new page with a fresh challenge
+  for the next login. Your server must verify and consume that challenge once.
+- **Browser policy.** Allow `https://accounts.google.com/gsi/client` in `script-src`,
+  `https://accounts.google.com/gsi/` in `frame-src` and `connect-src`, and
+  `https://accounts.google.com/gsi/style` in `style-src` when using a restrictive CSP.
+  See [Google's setup guide](https://developers.google.com/identity/gsi/web/guides/get-google-api-clientid)
+  for popup isolation and FedCM. If Google logs an origin error, check the exact origin
+  on the Web application OAuth client, including the development port.
+
+## Native configuration
 
 Add the plugin to your app config:
 
@@ -95,7 +184,7 @@ AppDelegate used since SDK 53 and the older Objective-C one.
 
 | Option | Required | Notes |
 | --- | --- | --- |
-| `webClientId` | Yes | Type *Web application*. Becomes the ID token audience on both platforms. |
+| `webClientId` | Yes | Type *Web application*. Becomes the ID token audience on all platforms. |
 | `iosClientId` | On iOS | Type *iOS*. Required unless the project is Android-only. |
 | `androidClientId` | No | Type *Android*. Recorded in the manifest; never sent at runtime. |
 
@@ -103,7 +192,7 @@ The plugin fails the build on a client ID that isn't a `*.apps.googleusercontent
 `webClientId` is accidentally set to the iOS or Android client ID — the usual cause of
 `BAD_AUTHENTICATION` at runtime.
 
-## Usage
+## Native usage
 
 ```tsx
 import EssentialGoogleSignin, {
@@ -186,35 +275,38 @@ import EssentialGoogleSignin, { GoogleSigninButton } from "essential-google-sign
 | `size` | `Size.Standard` (230×48), `Size.Wide` (312×48), `Size.Icon` (48×48) |
 | `color` | `Color.Light`, `Color.Dark` |
 | `disabled` | `boolean` |
-| `onPress` | Called when the native button is tapped |
+| `onPress` | Native only. Preserves manual sign-in and takes precedence over `onSuccess`. |
+| `onSuccess` | Enables button-managed sign-in and receives a `GoogleUser`. Required for web. |
+| `onError` | `(error: GoogleSigninError) => void`. Handle `configure()` rejections separately. |
 
-On web the component renders `null`.
+For a shared button across all platforms, pass `onSuccess` and `onError` without `onPress`.
 
 ## API
 
 ### `configure(options?): Promise<ConfigureResult>`
 
-Reads the client IDs the plugin wrote into the native project and prepares the platform SDK. Call it
-once, and await it before signing in.
+Reads the native client IDs from the plugin or takes the web client ID at runtime. Await configuration before signing in.
 
 ```ts
 type ConfigureOptions = {
+  webClientId?: string; // Required on web
+  webNonce?: string;    // Optional server challenge for the web page
   /** Android only. `false` always shows the account chooser. Default `true`. */
   androidAutoSelectEnabled?: boolean;
 };
 
 type ConfigureResult = {
-  webClientId: string | null;   // Android: from the manifest. iOS: the server client ID.
+  webClientId: string | null;   // Native server client ID or the ID passed on web.
   androidClientId: string | null; // Android only, informational
   iosClientId: string | null;     // iOS only
 };
 ```
 
-Throws `ERR_CONFIG` when the client IDs are missing from the native config.
+Throws `ERR_CONFIG` when the client IDs are missing or invalid.
 
 ### `signIn(options?): Promise<GoogleUser>`
 
-Runs the interactive flow and resolves with the signed-in user.
+Runs the native interactive flow. On web use the Google button.
 
 ```ts
 type SignInOptions = {
@@ -232,7 +324,7 @@ rejection as a failure.
 
 ### `signInSilently(): Promise<GoogleUser>`
 
-On iOS, restores the SDK's saved session and refreshes expired tokens. On Android, asks
+Unavailable on web. On iOS, restores the SDK's saved session and refreshes expired tokens. On Android, asks
 Credential Manager for previously authorized accounts with automatic selection enabled.
 Android can still show a chooser, for example when multiple accounts qualify. Handle
 `ERR_SIGN_IN_CANCELLED` if the user dismisses it. If your app must avoid UI at launch,
@@ -255,7 +347,7 @@ Clears the local session. Does not revoke the grant.
 
 Revokes the app's access entirely.
 
-**iOS only.** Android's Credential Manager ID-token flow holds no on-device grant to revoke, so this
+**iOS and web.** Android's Credential Manager ID-token flow holds no on-device grant to revoke, so this
 rejects with `ERR_NOT_SUPPORTED` there. Revoke from your backend instead, then call `signOut()`.
 
 ### `hasPlayServices(): Promise<boolean>`
@@ -274,7 +366,7 @@ type GoogleUser = {
   familyName: string | null;
   pictureUrl: string | null;
   locale: string | null;      // in practice, Android only
-  idToken: string;            // audience is your web client ID on both platforms
+  idToken: string;            // audience is your web client ID on all platforms
 };
 ```
 
@@ -282,7 +374,25 @@ Fields Google omits are `null`, not `""`, so "absent" is distinguishable from "b
 
 ## Error handling
 
-Every rejection carries a code on `error.code`, identical across platforms.
+`GoogleSigninButton` passes a `GoogleSigninError` to `onError` on all platforms.
+TypeScript infers `error.code` as the `GoogleSigninErrorCode` union. Unexpected
+failures use `ERR_SIGN_IN_FAILED`. When the library wraps an exception, the
+original value is available as `error.cause`.
+The `GoogleSigninError` constructor still accepts a string code. It maps
+unrecognized codes to `ERR_SIGN_IN_FAILED`.
+
+```tsx
+<GoogleSigninButton
+  onSuccess={handleSignIn}
+  onError={(error) => {
+    if (error.code === GoogleSigninErrorCode.Cancelled) return;
+    setError(error.message);
+  }}
+/>
+```
+
+When calling methods directly, use `getGoogleSigninErrorCode` to read the code
+from an unknown value in a `catch` block.
 
 ```ts
 import { GoogleSigninErrorCode, getGoogleSigninErrorCode } from "essential-google-signin";
@@ -302,11 +412,11 @@ switch (getGoogleSigninErrorCode(error)) {
 | `ERR_SIGN_IN_CANCELLED` | The user dismissed the sheet or dialog. Not a failure. |
 | `ERR_NO_CREDENTIAL` | No eligible Google account. Expected from `signInSilently()`. |
 | `ERR_NOT_CONFIGURED` | `signIn()` was called before `configure()` resolved. |
-| `ERR_CONFIG` | Client IDs missing from the native config. Check the plugin and re-prebuild. |
+| `ERR_CONFIG` | Missing, invalid or conflicting configuration. Check the native plugin or the web options passed to `configure()`. |
 | `ERR_PLAY_SERVICES_UNAVAILABLE` | Android: Play Services missing or out of date. |
 | `ERR_TOKEN` | The ID token could not be decoded, or its nonce did not match. |
-| `ERR_NO_UI_CONTEXT` | No activity (Android) or view controller (iOS) to present on. |
-| `ERR_NOT_SUPPORTED` | No equivalent on this platform — `revokeAccess()` on Android, anything on web. |
+| `ERR_NO_UI_CONTEXT` | No activity, view controller or browser document. |
+| `ERR_NOT_SUPPORTED` | No equivalent on this platform — `revokeAccess()` on Android, `signIn()` and `signInSilently()` on web. |
 | `ERR_SIGN_IN_FAILED` | Anything else during sign-in. |
 | `ERR_SIGN_OUT_FAILED` | Anything else during sign-out. |
 
@@ -314,8 +424,8 @@ switch (getGoogleSigninErrorCode(error)) {
 
 ## Backend verification
 
-`signIn()` gives you an ID token. Trust it only after your server verifies it. The audience is your
-**web client ID on both platforms**, so a single check covers everything:
+The button callback or native `signIn()` gives you an ID token. Trust it only after your server verifies it. The audience is your
+**web client ID on all platforms**, so a single check covers everything:
 
 ```js
 const { OAuth2Client } = require("google-auth-library");
@@ -328,11 +438,9 @@ async function verify(idToken) {
 }
 ```
 
-The module decodes the token locally to populate `GoogleUser`, without verifying its signature and
-without a network call. That is deliberate: the credential arrives over IPC from Google Play
-Services (Android) or from the SDK (iOS), and on-device verification only added a round-trip to
-Google's certificate endpoint that made sign-in fail offline. Signature verification belongs on your
-server, where the check is meaningful.
+The module decodes claims locally for display. [Verify the ID token on your server](https://developers.google.com/identity/gsi/web/guides/verify-google-id-token)
+before creating a session. Use `sub` for the account ID. If you issued a nonce, also compare
+the verified nonce claim to your stored challenge and consume it before granting access.
 
 ## Platform notes
 
@@ -344,14 +452,6 @@ server, where the check is meaningful.
 | `revokeAccess()` | `ERR_NOT_SUPPORTED` | Supported |
 | `locale` claim | Usually present | Usually absent |
 | `androidAutoSelectEnabled` | Applies | Ignored |
-
-## Web
-
-**Web authentication is unsupported.** As of 1.0.1, Expo web apps can import the package and
-render `GoogleSigninButton` safely. The button renders `null` and loads no Google scripts.
-`hasPlayServices()` resolves to `false` and `getCurrentUser()` resolves to `null`. All other
-methods, including `configure()`, reject with `ERR_NOT_SUPPORTED`. Check `Platform.OS` before
-calling them.
 
 ## Troubleshooting
 
@@ -429,6 +529,15 @@ Also changed:
 
 ## Development
 
+The standalone React example is in `example-web/`. Run `npm ci && npm run build` in
+the repo root, then `npm ci` in `example-web/`. That install copies the local package.
+After rebuilding the library, repeat the example install to pick up the new files.
+Set `VITE_GOOGLE_CLIENT_ID` in `example-web/.env.local` and run `npm run dev`.
+For its offline browser test, install the Expo example's dev dependencies first
+(the two apps share a Playwright script) and run `npm test` in `example-web/`.
+
+For the Expo example, set the public IDs in `example/.env.local` and run
+
 ```bash
 npm install
 npm run build
@@ -443,7 +552,10 @@ npx expo run:ios      # or run:android
 ```
 
 Set the example client IDs using `example/.env.dummy` as a template. Use public client IDs
-only. The web smoke test requires Chrome and works with placeholder IDs.
+only. Both web smoke tests use a mocked Google SDK and work with placeholder IDs.
+They use an installed copy of Chrome by default. To test other engines, run
+`npx playwright-core install firefox webkit` in `example/`, then prefix either
+test command with `TEST_BROWSER=firefox` or `TEST_BROWSER=webkit`.
 
 The example app doubles as a test harness. **Run checks** exercises the whole API and asserts the
 contract — that `configure()` returns the client IDs, that the user object's optional fields are

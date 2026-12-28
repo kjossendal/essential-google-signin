@@ -5,6 +5,32 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-12-27
+
+### Added
+
+- Google Identity Services sign-in for Expo web and standalone React. Import
+  `essential-google-signin/web` in React DOM apps to use the browser SDK without
+  installing Expo or React Native.
+- `GoogleSigninButton` accepts `onSuccess` and `onError` across platforms. Native
+  `onPress` retains its original behavior and takes precedence over automatic sign-in.
+- Button errors are `GoogleSigninError` instances with a typed `code` and the
+  original exception in `cause` when wrapped. Unexpected failures use `ERR_SIGN_IN_FAILED`.
+- Browser configuration accepts `webClientId` and an optional server-issued
+  `webNonce`. The browser client supports in-memory user lookup, sign-out and
+  revocation. Web `signIn()` and `signInSilently()` still reject with
+  `ERR_NOT_SUPPORTED`.
+- A standalone React example and Chrome tests for both browser entry points.
+
+### Changed
+
+- Expo and React Native are optional npm peers for standalone consumers.
+  The native config plugin uses Expo's own copy of `@expo/config-plugins`.
+- `GoogleSigninError` still accepts string codes and normalizes unknown values
+  to `ERR_SIGN_IN_FAILED`.
+- On web, `configure()` now requires a web client ID and loads Google's SDK.
+  Without an `onSuccess` callback the web button continues to render nothing.
+
 ## [1.0.1] - 2026-12-27
 
 ### Fixed

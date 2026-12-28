@@ -1,0 +1,22 @@
+{
+  "name": "essential-google-signin-web-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "npm run build && npm run test:types && node ../example/scripts/check-web.mjs",
+    "test:types": "tsc --module Node16 --moduleResolution Node16 && tsc --module NodeNext --moduleResolution NodeNext"
+  },
+  "dependencies": {
+    "essential-google-signin": "file:..",
+    "react": "^19.2.3",
+    "react-dom": "^19.2.3"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.4",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "~6.0.3",
+    "vite": "^8.4.6"
+  }
+}

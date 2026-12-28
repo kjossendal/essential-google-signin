@@ -1,5 +1,5 @@
 /**
- * Error codes shared by both platforms.
+ * Google Sign-In error codes across native and web.
  *
  * Every rejection from this module carries one of these on `error.code`, so a
  * single `catch` handles iOS and Android the same way. Use
@@ -12,13 +12,13 @@ export const GoogleSigninErrorCode = {
   NoCredential: "ERR_NO_CREDENTIAL",
   /** `signIn()` was called before `configure()` resolved. */
   NotConfigured: "ERR_NOT_CONFIGURED",
-  /** Client IDs are missing from the native config — check the config plugin. */
+  /** Missing or conflicting client settings. */
   Config: "ERR_CONFIG",
   /** Android only: Google Play Services is missing or out of date. */
   PlayServicesUnavailable: "ERR_PLAY_SERVICES_UNAVAILABLE",
   /** The ID token could not be decoded, or its nonce did not match. */
   Token: "ERR_TOKEN",
-  /** No activity (Android) or view controller (iOS) to present the flow on. */
+  /** No activity, view controller or browser document is available. */
   NoUiContext: "ERR_NO_UI_CONTEXT",
   /** The call has no equivalent on this platform. */
   NotSupported: "ERR_NOT_SUPPORTED",
@@ -29,19 +29,51 @@ export const GoogleSigninErrorCode = {
 export type GoogleSigninErrorCode =
   (typeof GoogleSigninErrorCode)[keyof typeof GoogleSigninErrorCode];
 
-/** Error thrown by the web fallback, which has no native module behind it. */
-export class GoogleSigninError extends Error {
-  readonly code: string;
+const knownCodes = new Set<string>(Object.values(GoogleSigninErrorCode));
 
-  constructor(code: string, message: string) {
+function isKnownCode(code: string): code is GoogleSigninErrorCode {
+  return knownCodes.has(code);
+}
+
+/** Error delivered by GoogleSigninButton on all platforms and by the web API. */
+export class GoogleSigninError extends Error {
+  readonly code: GoogleSigninErrorCode;
+
+  /** Accept string codes from existing callers, normalizing unrecognized values. */
+  constructor(
+    code: string,
+    message: string,
+    readonly cause?: unknown,
+  ) {
     super(message);
     this.name = "GoogleSigninError";
-    this.code = code;
+    this.code = isKnownCode(code) ? code : GoogleSigninErrorCode.SignInFailed;
+    // Keep the original error non-enumerable even on engines without ErrorOptions.
+    Object.defineProperty(this, "cause", { enumerable: false });
   }
 }
 
+/** Normalize native bridge rejections and SDK exceptions at the button boundary. */
+export function toGoogleSigninError(
+  cause: unknown,
+  fallback = "Google sign-in failed.",
+): GoogleSigninError {
+  if (cause instanceof GoogleSigninError && isKnownCode(cause.code))
+    return cause;
+
+  const message =
+    typeof cause === "object" && cause !== null && "message" in cause
+      ? cause.message
+      : cause;
+  return new GoogleSigninError(
+    getGoogleSigninErrorCode(cause) ?? GoogleSigninErrorCode.SignInFailed,
+    typeof message === "string" && message ? message : fallback,
+    cause,
+  );
+}
+
 /**
- * Reads the error code off a rejection, or `null` if it isn't one of ours.
+ * Reads any string code off a rejection, or `null` if it has none.
  * Safe to call on anything — `catch` gives you `unknown`.
  */
 export function getGoogleSigninErrorCode(error: unknown): string | null {
